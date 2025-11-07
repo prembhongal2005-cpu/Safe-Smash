@@ -1,0 +1,270 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Safe Smash — Stress Release</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#ff6b6b;--muted:#94a3b8;--glass: rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;color:#e6eef8;background:linear-gradient(180deg,#071028 0%, #071827 60%)}
+    .app{max-width:1100px;margin:28px auto;padding:20px}
+    header{display:flex;gap:16px;align-items:center}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:12px;margin-top:14px;align-items:center}
+    .btn{background:var(--glass);border:1px solid rgba(255,255,255,0.04);color:inherit;padding:10px 12px;border-radius:12px;cursor:pointer}
+    .btn.primary{background:linear-gradient(90deg,var(--accent),#ffa69e);color:#081022;font-weight:600}
+    main{margin-top:20px;display:grid;grid-template-columns:1fr 320px;gap:18px}
+    .stage{background:rgba(255,255,255,0.02);border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,0.03)}
+    #game{width:100%;height:560px;border-radius:12px;background:linear-gradient(180deg,#0c1421, #071827);position:relative;overflow:hidden}
+    .hud{display:flex;gap:8px;align-items:center;margin-top:10px}
+    .stat{background:rgba(255,255,255,0.025);padding:8px 10px;border-radius:10px;font-size:13px}
+    .sidebar{background:rgba(255,255,255,0.02);padding:12px;border-radius:12px;height:100%}
+    .item{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;margin-bottom:10px;background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent)}
+    .item button{margin-left:auto}
+    .target{position:absolute;user-select:none;cursor:pointer}
+    .target .emoji{font-size:48px;display:block;text-align:center}
+    .shards{position:absolute;pointer-events:none}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .breath-modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.6);backdrop-filter:blur(4px);}
+    .breath-box{background:#071427;padding:22px;border-radius:12px;border:1px solid rgba(255,255,255,0.04);width:420px;text-align:center}
+    .breath-circle{width:140px;height:140px;margin:14px auto;border-radius:50%;background:linear-gradient(180deg,#07283a,#0b3a4b);display:flex;align-items:center;justify-content:center;font-weight:700}
+    .small{font-size:13px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Safe Smash — Cathartic Stress Release (non-violent)</h1>
+        <div class="small">Smash objects and let off steam — no real people, no weapons, just satisfying physics & feedback.</div>
+      </div>
+    </header>
+
+    <div class="controls">
+      <button class="btn primary" id="spawnBall">Spawn Stress Ball</button>
+      <button class="btn" id="spawnPlate">Spawn Plate</button>
+      <button class="btn" id="spawnBox">Spawn Box</button>
+      <button class="btn" id="clear">Clear Stage</button>
+      <button class="btn" id="breath">Quick 60s Breathing</button>
+      <div style="margin-left:auto" class="small">Tip: click or press space to smash objects. Drag to throw.</div>
+    </div>
+
+    <main>
+      <div class="stage">
+        <div id="game" tabindex="0" aria-label="Smash stage"></div>
+        <div class="hud">
+          <div class="stat">Score: <span id="score">0</span></div>
+          <div class="stat">Smashes: <span id="smashes">0</span></div>
+          <div class="stat">Objects: <span id="count">0</span></div>
+        </div>
+      </div>
+
+      <aside class="sidebar">
+        <h3 style="margin-top:0">Available objects</h3>
+        <div class="item"><div style="font-size:22px">🔴</div><div>Stress Ball</div><button class="btn" data-spawn="ball">Add</button></div>
+        <div class="item"><div style="font-size:22px">🍽️</div><div>Plate (shatters)</div><button class="btn" data-spawn="plate">Add</button></div>
+        <div class="item"><div style="font-size:22px">📦</div><div>Cardboard Box</div><button class="btn" data-spawn="box">Add</button></div>
+
+        <hr style="border:none;height:1px;background:rgba(255,255,255,0.03);margin:12px 0">
+        <div class="small">Accessibility: keyboard focus available. This experience intentionally avoids human imagery and realistic weapons — designed for safe catharsis.</div>
+      </aside>
+    </main>
+
+    <footer>
+      This tool is for safe venting and is not a substitute for professional help. If you feel like hurting yourself or others, contact a local helpline or a mental health professional.
+    </footer>
+  </div>
+
+  <!-- Breathing modal (hidden) -->
+  <div id="breathModal" class="breath-modal" style="display:none">
+    <div class="breath-box">
+      <div style="font-size:18px">60-second paced breathing</div>
+      <div class="breath-circle" id="breathCircle">Breathe</div>
+      <div class="small" id="breathLabel">Follow the circle: 4s in • 6s out</div>
+      <div style="margin-top:10px"><button class="btn" id="closeBreath">Close</button></div>
+    </div>
+  </div>
+
+  <script>
+    // Minimal smash game: click an object to shatter it into shards and award points.
+    const game = document.getElementById('game');
+    const scoreEl = document.getElementById('score');
+    const smashesEl = document.getElementById('smashes');
+    const countEl = document.getElementById('count');
+
+    let score = 0, smashes = 0;
+    const objects = new Map();
+    let idCounter = 0;
+
+    function rand(min,max){return Math.random()*(max-min)+min}
+
+    function updateHUD(){scoreEl.textContent = score; smashesEl.textContent = smashes; countEl.textContent = objects.size}
+
+    function makeTarget(type){
+      const id = 't'+(++idCounter);
+      const el = document.createElement('div');
+      el.className = 'target';
+      el.dataset.type = type;
+      el.dataset.id = id;
+      const size = type==='ball'?80: type==='plate'?100:90;
+      el.style.left = rand(40, game.clientWidth - 120) + 'px';
+      el.style.top = rand(40, game.clientHeight - 120) + 'px';
+      el.style.width = size+'px';
+      el.style.height = size+'px';
+      el.innerHTML = '<div class="emoji">'+(type==='ball'? '🔴': type==='plate'? '🍽️':'📦')+'</div>';
+      // simple physics: velocity for thrown drag
+      el._vx = rand(-0.6,0.6); el._vy = rand(-0.6,0.6);
+
+      // interactions
+      el.addEventListener('click', (e)=>{
+        e.stopPropagation(); smash(el, true);
+      });
+
+      // drag to throw
+      let dragging = false, last = null;
+      el.addEventListener('pointerdown', (ev)=>{
+        dragging = true; el.setPointerCapture(ev.pointerId); last = {x:ev.clientX,y:ev.clientY};
+      });
+      window.addEventListener('pointermove', (ev)=>{
+        if(!dragging) return; const r = el.getBoundingClientRect();
+        const dx = ev.clientX - last.x; const dy = ev.clientY - last.y;
+        el.style.left = (r.left - game.getBoundingClientRect().left + dx) + 'px';
+        el.style.top = (r.top - game.getBoundingClientRect().top + dy) + 'px';
+        last = {x:ev.clientX,y:ev.clientY};
+      });
+      window.addEventListener('pointerup', (ev)=>{
+        if(!dragging) return; dragging=false; const dx = ev.clientX - last.x; const dy = ev.clientY - last.y; el._vx = dx*0.15; el._vy = dy*0.15; last=null;
+      });
+
+      game.appendChild(el);
+      objects.set(id, el);
+      updateHUD();
+    }
+
+    function spawn(type){ makeTarget(type); }
+
+    document.getElementById('spawnBall').addEventListener('click', ()=>spawn('ball'));
+    document.getElementById('spawnPlate').addEventListener('click', ()=>spawn('plate'));
+    document.getElementById('spawnBox').addEventListener('click', ()=>spawn('box'));
+    document.getElementById('clear').addEventListener('click', ()=>{ for(const el of objects.values()) el.remove(); objects.clear(); updateHUD(); });
+
+    document.querySelectorAll('[data-spawn]').forEach(btn=>btn.addEventListener('click', ()=>spawn(btn.dataset.spawn)));
+
+    // smash: create shards then remove
+    function smash(el, withScore){
+      const rect = el.getBoundingClientRect();
+      const localX = rect.left - game.getBoundingClientRect().left;
+      const localY = rect.top - game.getBoundingClientRect().top;
+      const shards = document.createElement('div');
+      shards.className = 'shards';
+      shards.style.left = localX+'px'; shards.style.top = localY+'px';
+      game.appendChild(shards);
+
+      const type = el.dataset.type;
+      const pieces = (type==='plate')? 10:6;
+      for(let i=0;i<pieces;i++){
+        const s = document.createElement('div');
+        s.style.width = (rect.width/pieces*0.9)+'px'; s.style.height = (rect.height/pieces*0.5)+'px';
+        s.style.position='absolute'; s.style.left=(i*(rect.width/pieces))+'px'; s.style.top='0px';
+        s.style.transformOrigin='center'; s.style.opacity='0.95';
+        s.style.background = 'linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01))';
+        shards.appendChild(s);
+        // animate outward
+        const ang = (Math.PI*2)*(i/pieces) + (Math.random()-0.5);
+        const speed = rand(2,6);
+        const dx = Math.cos(ang)*speed; const dy = Math.sin(ang)*speed - 2;
+        s.animate([
+          {transform: 'translate(0px,0px) rotate(0deg) scale(1)', opacity:1},
+          {transform: `translate(${dx*30}px, ${dy*30}px) rotate(${rand(-720,720)}deg) scale(0.6)`, opacity:0}
+        ], {duration:800+Math.random()*600, easing:'cubic-bezier(.2,.8,.2,1)'});
+      }
+
+      // small feedback sound (WebAudio) — brief click
+      try{
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.type='square'; o.frequency.value = type==='plate'?520:320; g.gain.value = 0.02;
+        o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.04);
+      }catch(e){}
+
+      // score logic
+      if(withScore){ score += (type==='plate'? 20: 10); smashes += 1; }
+
+      // remove original
+      const id = el.dataset.id; el.remove(); objects.delete(id);
+      updateHUD();
+
+      // cleanup shards after animation
+      setTimeout(()=>{ shards.remove(); }, 1500);
+    }
+
+    // simple physics loop: move objects by vx/vy and apply friction + bounds
+    function loop(){
+      for(const el of objects.values()){
+        const r = el.getBoundingClientRect();
+        const parentRect = game.getBoundingClientRect();
+        el._vy += 0.18; // gravity
+        el._vx *= 0.995; el._vy *= 0.995;
+        const x = r.left - parentRect.left + el._vx; const y = r.top - parentRect.top + el._vy;
+        // bounce
+        if(x < 0){ el._vx *= -0.6; el._vx += 1; }
+        if(x + r.width > game.clientWidth){ el._vx *= -0.6; el._vx -= 1; }
+        if(y + r.height > game.clientHeight){ el._vy *= -0.6; el._vy = -Math.abs(el._vy)*0.6; }
+        el.style.left = Math.max(0, Math.min(game.clientWidth - r.width, x)) + 'px';
+        el.style.top = Math.max(0, Math.min(game.clientHeight - r.height, y)) + 'px';
+
+        // auto-smash if hitting bottom with force
+        if(y + r.height >= game.clientHeight - 2 && Math.abs(el._vy) > 7){ smash(el, true); }
+      }
+      requestAnimationFrame(loop);
+    }
+    loop();
+
+    // keyboard quick-smash: space toggles a radial smash at center
+    window.addEventListener('keydown',(e)=>{
+      if(e.code==='Space'){ e.preventDefault(); // radial smash
+        // find nearest object to center
+        const cx = game.clientWidth/2, cy = game.clientHeight/2;
+        let nearest=null, nd=1e9;
+        for(const el of objects.values()){
+          const r = el.getBoundingClientRect(); const px = r.left - game.getBoundingClientRect().left + r.width/2; const py = r.top - game.getBoundingClientRect().top + r.height/2;
+          const d = Math.hypot(px-cx, py-cy); if(d<nd){nd=d;nearest=el}
+        }
+        if(nearest) smash(nearest, true);
+      }
+    });
+
+    // breathing modal
+    const breathModal = document.getElementById('breathModal');
+    const breathCircle = document.getElementById('breathCircle');
+    const breathLabel = document.getElementById('breathLabel');
+    let breathInterval=null;
+    document.getElementById('breath').addEventListener('click', ()=>{
+      breathModal.style.display='flex'; startBreathing(60);
+    });
+    document.getElementById('closeBreath').addEventListener('click', ()=>{ stopBreathing(); breathModal.style.display='none'; });
+
+    function startBreathing(totalSeconds){
+      let t = 0; const cycle = 10; // 4s in, 6s out
+      breathCircle.style.transition='transform 0.4s linear';
+      breathLabel.textContent = 'Follow the circle: 4s inhale • 6s exhale';
+      breathInterval = setInterval(()=>{
+        const phase = t % cycle; // 0-9
+        if(phase < 4){ // inhale -> grow
+          const p = phase/4; breathCircle.style.transform = 'scale('+(1+0.6*p)+')'; breathLabel.textContent = 'Inhale';
+        } else { const p = (phase-4)/6; breathCircle.style.transform = 'scale('+(1.6 - 0.6*p)+')'; breathLabel.textContent = 'Exhale'; }
+        t++; if(t>=totalSeconds) { stopBreathing(); breathLabel.textContent='Done — hope you feel calmer'; setTimeout(()=>breathModal.style.display='none',800); }
+      },1000);
+    }
+    function stopBreathing(){ clearInterval(breathInterval); breathInterval=null; breathCircle.style.transform='scale(1)'; }
+
+    // focus game for keyboard
+    game.addEventListener('click', ()=>game.focus());
+
+    // start with a few objects
+    spawn('ball'); spawn('plate'); spawn('box');
+  </script>
+</body>
+</html>
